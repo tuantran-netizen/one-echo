@@ -1,0 +1,86 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ONE Echo
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ONEECHO
+        run: xcodegen generate
+
+      - name: Build (unsigned, device)
+        working-directory: ONEECHO
+        run: |
+          xcodebuild \
+            -project ONEECHO.xcodeproj \
+            -scheme ONEECHO \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: ONEECHO
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "No .app produced" >&2
+            exit 1
+          fi
+          echo "App: $APP"
+
+          rm -rf Payload One-Echo-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry One-Echo-unsigned.ipa Payload
+
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "Payload/$(basename "$APP")/Info.plist")
+          echo "Bundle id: $BUNDLE_ID"
+          ls -lh One-Echo-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ONE-Echo-unsigned-ipa
+          path: ONEECHO/ONE-Echo-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach IPA to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ONEECHO
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "ONE Echo $GITHUB_REF_NAME" --notes "Bản dựng không ký (unsigned) cho Sideloadly / AltStore."
+          gh release upload "$GITHUB_REF_NAME" One-Echo-unsigned.ipa --clobber

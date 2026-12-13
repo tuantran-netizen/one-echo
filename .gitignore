@@ -1,0 +1,23 @@
+# Build output
+build/
+DerivedData/
+*.ipa
+*.xcarchive
+*.dSYM.zip
+
+# Xcode project is generated from ONEECHO/project.yml
+ONEECHO/ONEECHO.xcodeproj/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcuserstate
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Local config
+*.local.xcconfig

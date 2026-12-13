@@ -1,0 +1,64 @@
+id,area,feature,weight,status,screen,notes
+F01,record,ghi âm không giới hạn thời lượng,must,done,S02,tự dừng ở 4 giờ để chặn tệp hỏng; chặn khi trống dưới 80 MB
+F02,record,ghi tiếp khi khoá máy,must,done,S02,UIBackgroundModes audio
+F03,record,tạm dừng và tiếp tục,must,done,S02,đồng hồ dừng theo, tap vẫn chạy nhưng bỏ mẫu
+F04,record,waveform sống khi ghi,must,done,S02,56 cột RMS, làm mới 30 Hz
+F05,record,tự dừng khi bị gián đoạn,must,done,S02,AVAudioSession.interruptionNotification
+F06,record,chặn/xử lý thiếu quyền micro,must,done,S02,alert mở Cài đặt
+F07,transcribe,văn bản hiện dần trong lúc ghi,must,done,S02,SFSpeechAudioBufferRecognitionRequest
+F08,transcribe,chuyển văn bản sau khi ghi,must,done,S03,SFSpeechURLRecognitionRequest
+F09,transcribe,chia tệp dài để vượt giới hạn request,must,done,S03,50 giây/đoạn, ghép theo thứ tự
+F10,transcribe,chọn ngôn ngữ nhận dạng,must,done,S08,13 ngôn ngữ, mặc định theo máy
+F11,transcribe,sửa văn bản bằng tay,must,done,S03,TextEditor + lưu
+F12,transcribe,tạo lại văn bản,must,done,S03,nút "Tạo lại" / "Thử lại"
+F13,summarize,tóm tắt bản ghi,must,done,S03,trích xuất trên máy, không gọi mạng
+F14,summarize,hiện trạng thái chưa có văn bản,must,done,S03,dẫn người dùng sang tab Văn bản
+F15,edit,cắt đoạn theo hai tay kéo,must,done,S05,drag trên waveform, tối thiểu 0.02
+F16,edit,nghe thử đoạn chọn,must,done,S05,AVAudioPlayer, tự dừng ở cuối đoạn
+F17,edit,lưu đoạn cắt thành bản mới,must,done,S05,ghi AAC 160 kbps
+F18,edit,thay thế bản gốc bằng đoạn cắt,must,done,S05,xoá văn bản cũ, tạo lại sau
+F19,edit,làm sạch âm thanh,must,done,S03,noise gate + chuẩn hoá đỉnh
+F20,export,xuất M4A chất lượng cao,must,done,S06,192 kbps
+F21,export,xuất M4A nhẹ,must,done,S06,64 kbps
+F22,export,xuất WAV 16-bit,must,done,S06,PCM không nén
+F23,export,xuất văn bản TXT,must,done,S06,UTF-8 kèm tiêu đề + ngày
+F24,export,chia sẻ tệp qua share sheet,must,done,S03/S06,UIActivityViewController
+F25,export,tệp xuất không đụng bản gốc,must,done,S06,ghi vào thư mục tạm
+F26,library,danh sách bản ghi kèm thời lượng và ngày,must,done,S01
+F27,library,phát ngay trong danh sách,must,done,S01,nút play trên từng dòng
+F28,library,tìm theo tên và nội dung văn bản,must,done,S01,tìm không dấu vẫn phân biệt hoa thường theo lowercased
+F29,library,lọc yêu thích,must,done,S01
+F30,library,sắp xếp mới nhất/cũ nhất/dài nhất/A–Z,must,done,S01,nhớ lựa chọn qua AppStorage
+F31,library,nhóm theo ngày,must,done,S01,Hôm nay / Hôm qua / thứ / ngày
+F32,library,mini player khi đang phát,must,done,S01,tắt khi vào chi tiết
+F33,library,trạng thái rỗng có hướng dẫn,must,done,S01
+F34,library,nhập tệp âm thanh từ Files,must,done,S01,fileImporter, đọc thời lượng bằng AVURLAsset
+F35,organize,thư mục: tạo/đổi tên/xoá,must,done,S07,xoá thư mục giữ bản ghi
+F36,organize,chuyển bản ghi vào thư mục,must,done,S07
+F37,organize,đếm và tổng thời lượng theo thư mục,must,done,S07
+F38,record,nhân bản bản ghi,must,done,S01/S03,copy tệp + bản ghi mới
+F39,record,đổi tên bản ghi,must,done,S01/S03
+F40,record,yêu thích / bỏ yêu thích,must,done,S01/S03
+F41,record,xoá bản ghi kèm xác nhận,must,done,S01/S03,xoá cả tệp
+F42,playback,tua ±15 giây,must,done,S03
+F43,playback,đổi tốc độ 0.5×–2×,should,done,S03,1 / 1.25 / 1.5 / 2 / 0.75 / 0.5
+F44,playback,lặp lại,must,done,S03
+F45,playback,phát nền và điều khiển màn hình khoá,should,done,S03,MPNowPlayingInfoCenter + remote commands
+F46,playback,tua bằng cách kéo waveform,must,done,S03
+F47,settings,giao diện sáng/tối/hệ thống,must,done,S08,áp dụng ngay
+F48,settings,bật/tắt rung,must,done,S08
+F49,settings,tự động chuyển văn bản sau khi lưu,must,done,S08
+F50,settings,xem dung lượng đã dùng / còn trống,must,done,S08
+F51,settings,xoá toàn bộ dữ liệu kèm xác nhận,must,done,S08
+F52,onboarding,xin quyền lần đầu,must,done,S00,micro + speech, có "Để sau"
+F53,onboarding,giới thiệu 3 tính năng chính,must,done,S00
+F54,system,chia sẻ qua Files (UIFileSharingEnabled),should,done,S08,mở Documents bằng app Files
+F55,system,giữ dữ liệu qua lần chạy lại,must,done,-,library.json + tệp trong Documents
+F56,system,dọn mục lục khi tệp bị xoá ngoài app,must,done,-,pruneMissingFiles
+F57,cloud,đồng bộ iCloud,could,skip,S08,cần entitlement; IPA không ký sẽ không cài được nếu bật
+F58,ai,tóm tắt sinh bằng mô hình ngôn ngữ,should,skip,S03,thay bằng trích xuất on-device; xem architecture.md
+F59,paywall,mua trong ứng dụng,could,skip,-,bỏ toàn bộ; mọi tính năng mở
+F60,export,xuất MP4 (AAC trong container MP4),should,done,S06,128 kbps; AVAudioFile chọn container theo đuôi tệp
+F61,export,xuất AIFC (16-bit PCM),should,done,S06,container AIFF-C cho máy Apple cũ
+F62,export,xuất video kèm waveform,could,skip,S06,ứng dụng gốc có; ngoài phạm vi âm thanh + văn bản
+F63,analytics,theo dõi hành vi,could,skip,-,không có SDK bên thứ ba
