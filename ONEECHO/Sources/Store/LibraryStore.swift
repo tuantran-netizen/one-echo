@@ -238,6 +238,8 @@ final class LibraryStore: ObservableObject {
         record.transcriptionState = transcript.isEmpty ? .idle : .done
         if !transcript.isEmpty {
             record.segments = TranscriptFormatter.segments(fromFlatText: transcript)
+            // A copied transcript may already carry "Người nói N:" labels.
+            record.speakerCount = Set(record.segments.map { $0.speaker }).filter { $0 > 0 }.count
             record.summary = Summarizer.summary(transcript, duration: duration)
             record.summaryEngine = SummaryEngine.extractive.rawValue
             record.transcriptionState = .done

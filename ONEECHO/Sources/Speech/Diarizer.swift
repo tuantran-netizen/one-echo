@@ -26,27 +26,32 @@ enum Diarizer {
     /// Below this ratio of between-cluster distance to within-cluster spread the
     /// audio is treated as one voice.
     private static let separationThreshold: Float = 1.15
-    private static let minimumRegionSeconds: TimeInterval = 0.32
-    private static let maximumRegions = 220
+    /// Fixed analysis windows instead of merged energy runs: merging across a
+    /// short pause blends two voices into one feature vector, and a short pause
+    /// is exactly where a conversation changes speaker.
+    private static let analysisWindow: TimeInterval = 1.2
+    private static let analysisHop: TimeInterval = 0.6
+    private static let maximumWindows = 200
+    private static let minimumSpeechShare: Float = 0.55
 
     static func separate(segments: [TranscriptSegment], audio: URL, maxSpeakers: Int = 2) -> Outcome {
         let unchanged = Outcome(segments: segments, speakerCount: 0)
         guard segments.count >= 4 else { return unchanged }
         guard let envelope = try? AudioSampler.envelope(url: audio) else { return unchanged }
 
-        let regions = speechRegions(from: envelope)
-        guard regions.count >= 4 else { return unchanged }
+        let windows = speechWindows(from: envelope)
+        guard windows.count >= 6 else { return unchanged }
 
         var sampled: [(region: SpeechRegion, features: [Float])] = []
-        for region in regions.prefix(maximumRegions) {
+        for window in windows {
             guard let samples = try? AudioSampler.mono(
                 url: audio,
-                start: region.start,
-                duration: region.duration
+                start: window.start,
+                duration: window.duration
             ), samples.count >= 1_600 else { continue }
-            sampled.append((region, MFCC.mean(samples)))
+            sampled.append((window, MFCC.mean(samples)))
         }
-        guard sampled.count >= 4 else { return unchanged }
+        guard sampled.count >= 6 else { return unchanged }
 
         let clustered = cluster(sampled.map { $0.features }, k: min(maxSpeakers, sampled.count))
         guard clustered.separation >= separationThreshold else { return unchanged }
@@ -87,9 +92,11 @@ enum Diarizer {
         return Outcome(segments: result, speakerCount: speakerCount)
     }
 
-    // MARK: - Regions
+    // MARK: - Windows
 
-    private static func speechRegions(from envelope: AudioSampler.Envelope) -> [SpeechRegion] {
+    /// Fixed windows that are mostly speech, evenly thinned so a long file does
+    /// not produce thousands of feature vectors.
+    private static func speechWindows(from envelope: AudioSampler.Envelope) -> [SpeechRegion] {
         let values = envelope.values
         guard !values.isEmpty else { return [] }
 
@@ -98,40 +105,30 @@ enum Diarizer {
         let loud = sorted[Int(Double(sorted.count - 1) * 0.92)]
         let threshold = max(noiseFloor * 2.2, loud * 0.10, 0.0015)
 
-        var regions: [SpeechRegion] = []
-        var runStart: Int?
+        let window = envelope.windowSeconds
+        let span = max(1, Int((analysisWindow / window).rounded()))
+        let hop = max(1, Int((analysisHop / window).rounded()))
+        guard span <= values.count else { return [] }
 
-        for (index, value) in values.enumerated() {
-            if value >= threshold {
-                if runStart == nil { runStart = index }
-            } else if let start = runStart {
-                regions.append(makeRegion(start: start, end: index, window: envelope.windowSeconds))
-                runStart = nil
+        var candidates: [SpeechRegion] = []
+        var start = 0
+        while start + span <= values.count {
+            var loudCount = 0
+            for index in start..<(start + span) where values[index] >= threshold {
+                loudCount += 1
             }
-        }
-        if let start = runStart {
-            regions.append(makeRegion(start: start, end: values.count, window: envelope.windowSeconds))
-        }
-
-        let merged = merge(regions, gap: 0.28)
-        return merged.filter { $0.duration >= minimumRegionSeconds }
-    }
-
-    private static func makeRegion(start: Int, end: Int, window: Double) -> SpeechRegion {
-        SpeechRegion(start: Double(start) * window, end: Double(end) * window)
-    }
-
-    private static func merge(_ regions: [SpeechRegion], gap: TimeInterval) -> [SpeechRegion] {
-        var result: [SpeechRegion] = []
-        for region in regions {
-            if var last = result.last, region.start - last.end <= gap {
-                last.end = max(last.end, region.end)
-                result[result.count - 1] = last
-            } else {
-                result.append(region)
+            if Float(loudCount) / Float(span) >= minimumSpeechShare {
+                candidates.append(SpeechRegion(
+                    start: Double(start) * window,
+                    end: Double(start + span) * window
+                ))
             }
+            start += hop
         }
-        return result
+
+        guard candidates.count > maximumWindows else { return candidates }
+        let stride = Double(candidates.count) / Double(maximumWindows)
+        return (0..<maximumWindows).map { candidates[min(candidates.count - 1, Int(Double($0) * stride))] }
     }
 
     // MARK: - Clustering

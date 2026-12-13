@@ -10,8 +10,10 @@
 | --- | --- |
 | Ghi âm | Không giới hạn thời lượng, ghi tiếp khi khoá máy (background audio), tạm dừng/tiếp tục, tự dừng ở 4 giờ, chặn khởi động khi máy còn dưới 80 MB |
 | Văn bản trực tiếp | Nhận dạng giọng nói on-device trong lúc ghi, hiện chữ ngay trên màn hình ghi âm |
-| Văn bản sau khi ghi | Chuyển cả tệp dài thành văn bản; tệp được chia đoạn 50 giây để vượt giới hạn mỗi request của Speech framework rồi ghép lại theo thứ tự |
-| Tóm tắt | Tóm tắt trích xuất (extractive) chạy hoàn toàn trên máy: chấm điểm câu theo tần suất từ, ưu tiên câu đầu, giữ 1–3 câu mạnh nhất theo đúng thứ tự gốc |
+| Văn bản sau khi ghi | iOS 26: `SpeechAnalyzer` đọc cả tệp trong một phiên nên không còn giới hạn thời lượng mỗi request. iOS 16–18: tệp được cắt tại điểm im lặng gần mốc 45 giây (không cắt giữa từ), mỗi đoạn thử lại một lần rồi mới bỏ |
+| Xem văn bản | Văn bản chia thành đoạn vài câu, hoặc theo từng lượt người nói; mỗi lượt có mốc thời gian. Đoạn lỗi không còn bị coi là xong — trạng thái ghi rõ "chỉ được một phần" |
+| Tóm tắt | iOS 26 + Apple Intelligence: mô hình trên máy viết Tóm tắt / Ý chính / Việc cần làm. Máy không hỗ trợ thì dùng bộ trích xuất (chấm điểm câu theo tần suất từ). Giao diện ghi rõ engine đang dùng |
+| Tách người nói | Gắn nhãn Người nói 1 / 2. Speech framework không có diarization, nên ứng dụng tự tính: năng lượng để tìm đoạn có tiếng, MFCC trên từng cửa sổ 1,2 giây, k-means hai cụm với ngưỡng tách rõ ràng; không đủ rõ thì giữ nguyên một người nói |
 | Sửa văn bản | Sửa tay, chép, tạo lại, xuất `.txt` |
 | Cắt / xoá đoạn | Kéo hai đầu waveform để chọn đoạn giữ lại, nghe thử đoạn chọn, lưu thành bản mới hoặc thay thế bản gốc |
 | Làm sạch | Noise gate theo ngưỡng nhiễu đo được của chính tệp, làm mượt gain, chuẩn hoá đỉnh về 0.86 |
@@ -25,7 +27,7 @@
 
 - iOS 16.0 trở lên (iPhone hoặc iPad).
 - Bản IPA trong repo là **bản không ký (unsigned)**. iOS không cài tệp chưa ký, nên bạn phải tự ký bằng Apple ID của mình.
-- Muốn build tại máy: macOS + Xcode 15/16 + [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+- Muốn build tại máy: macOS + Xcode 26 (iOS 26 SDK) + [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). Bản dựng vẫn chạy trên iOS 16; chỉ SDK lúc build cần 26 vì `SpeechAnalyzer` và `FoundationModels`.
 
 ## Cài lên iPhone
 
@@ -100,7 +102,7 @@ ONEECHO/
     Models/                    Recording, Folder, đường dẫn thư viện
     Store/                     LibraryStore — nguồn dữ liệu duy nhất
     Audio/                     AudioRecorder, AudioPlayer, AudioEditor, WaveformAnalyzer
-    Speech/                    Transcriber (chia đoạn + nhận dạng), Summarizer
+    Speech/                    Transcriber (chọn engine, chạy tách người nói), AnalyzerTranscriber (iOS 26), LegacyTranscriber (chia đoạn theo điểm lặng), Diarizer + MFCC, Transcript (segment/turn), SummaryGenerator + Summarizer
     Utilities/                 Fmt, Haptics, Device
     Views/                     Library, Recorder, Detail, Trim, Export, Folders, Settings…
 scripts/make_icon.py           render icon 1024×1024 (Pillow, không cần asset ngoài)
@@ -117,13 +119,13 @@ replica/                       tài liệu recon/kiến trúc/thiết kế của
 
 - Bản ghi lưu tại `Documents/Recordings/`, chỉ mục thư viện tại `Documents/library.json`. Bật `UIFileSharingEnabled` nên bạn mở được bằng app Files.
 - Không có tài khoản, không analytics, không SDK bên thứ ba, không gọi máy chủ nào của ONE Echo.
-- Nhận dạng giọng nói dùng Speech framework của Apple. Khi thiết bị hỗ trợ nhận dạng on-device, `requiresOnDeviceRecognition` được bật; nếu ngôn ngữ chưa có model trên máy, iOS có thể xử lý qua máy chủ của Apple — đây là hành vi của hệ thống, không phải của ứng dụng.
-- Tóm tắt là thuật toán trích xuất chạy trên máy, không phải mô hình ngôn ngữ gọi mạng.
+- Nhận dạng giọng nói dùng Speech framework của Apple. Trên iOS 26, `SpeechAnalyzer` xử lý cả tệp ngay trên máy. Trên iOS 16–18, `requiresOnDeviceRecognition` được bật trước; nếu ngôn ngữ chưa có model trên máy, iOS có thể xử lý qua máy chủ của Apple — đây là hành vi của hệ thống, không phải của ứng dụng.
+- Tóm tắt dùng mô hình trên máy của Apple Intelligence (Foundation Models) khi thiết bị hỗ trợ; không hỗ trợ thì dùng thuật toán trích xuất. Cả hai chạy trên máy, không gọi mạng.
 
 ## Khác biệt so với ứng dụng gốc
 
 - **Không có đồng bộ iCloud.** Bản không ký không mang entitlement iCloud; thêm vào sẽ khiến IPA không cài được. Dữ liệu nằm trên máy, có thể chuyển qua Files/AirDrop.
-- **Tóm tắt là trích xuất**, không phải tóm tắt sinh (generative). Chạy offline, không giới hạn lượt, nhưng câu là câu gốc được chọn lọc.
+- **Tách người nói là ước lượng âm học**, không phải diarization của hệ thống: dựa trên đặc trưng giọng (MFCC) rồi gom cụm, nên hai giọng rất giống nhau có thể bị gộp làm một, và tạp âm lớn làm giảm độ chính xác. Thà gộp còn hơn gán sai.
 - **Mọi tính năng đều mở.** Không paywall, không khoá xuất WAV, không giới hạn thời lượng.
 
 ## Giấy phép
