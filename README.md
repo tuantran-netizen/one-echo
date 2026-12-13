@@ -62,8 +62,9 @@ Workflow [`.github/workflows/ios.yml`](.github/workflows/ios.yml) chạy trên `
 3. `xcodebuild -configuration Release -sdk iphoneos` với `CODE_SIGNING_ALLOWED=NO`
 4. Đóng gói `Payload/ONEECHO.app` → `One-Echo-unsigned.ipa`
 5. Upload artifact `ONE-Echo-unsigned-ipa`
+6. Push lên `main` thì IPA được đính kèm vào release `latest`; push tag `v1.0.0` thì vào release mang tên tag.
 
-Chạy tự động khi push lên `main`/`master` hoặc bằng tay (**Actions → Build unsigned IPA → Run workflow**). Push tag dạng `v1.0.0` sẽ tạo Release và đính kèm IPA.
+Chạy tự động khi push lên `main`/`master` hoặc bằng tay (**Actions → Build unsigned IPA → Run workflow**). Nếu build lỗi, artifact `xcodebuild-log` giữ toàn bộ log của `xcodebuild` để đọc chỗ sai.
 
 ## Build tại máy
 
