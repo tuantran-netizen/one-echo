@@ -7,6 +7,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var recordings: [Recording] = []
     @Published private(set) var folders: [Folder] = []
     @Published var banner: String?
+    @Published private(set) var transcribeProgress: [UUID: (fraction: Double, label: String)] = [:]
 
     private var saveTask: Task<Void, Never>?
     private var speechTasks: [UUID: TranscriptionJob] = [:]
@@ -164,6 +165,7 @@ final class LibraryStore: ObservableObject {
     func delete(_ recording: Recording) {
         speechTasks[recording.id]?.cancel()
         speechTasks[recording.id] = nil
+        transcribeProgress[recording.id] = nil
         try? FileManager.default.removeItem(at: recording.fileURL)
         recordings.removeAll { $0.id == recording.id }
         saveNow()
@@ -235,7 +237,9 @@ final class LibraryStore: ObservableObject {
         )
         record.transcriptionState = transcript.isEmpty ? .idle : .done
         if !transcript.isEmpty {
+            record.segments = TranscriptFormatter.segments(fromFlatText: transcript)
             record.summary = Summarizer.summary(transcript, duration: duration)
+            record.summaryEngine = SummaryEngine.extractive.rawValue
             record.transcriptionState = .done
         }
         recordings.insert(record, at: 0)
@@ -243,6 +247,9 @@ final class LibraryStore: ObservableObject {
         refreshPeaks(for: record.id)
         if transcript.isEmpty, UserDefaults.standard.object(forKey: Prefs.autoTranscribe) as? Bool ?? true {
             transcribe(id: record.id)
+        } else if !transcript.isEmpty {
+            // Upgrade the quick extractive summary to an AI one when possible.
+            buildSummary(for: record.id, transcript: transcript)
         }
         return record
     }
@@ -315,21 +322,31 @@ final class LibraryStore: ObservableObject {
         UserDefaults.standard.string(forKey: Prefs.speechLanguage) ?? SpeechLanguage.deviceDefault()
     }
 
-    func transcribe(id: UUID, force: Bool = false, language: String? = nil) {
+    func transcribe(id: UUID, force: Bool = false, language: String? = nil, separateSpeakers: Bool? = nil) {
         guard var record = recording(with: id) else { return }
         if record.transcriptionState == .running { return }
         if !force && record.hasTranscript { return }
-        guard FileManager.default.fileExists(atPath: record.fileURL.path) else { return }
+        guard FileManager.default.fileExists(atPath: record.fileURL.path) else {
+            banner = "Tệp âm thanh không còn trên máy."
+            return
+        }
 
         let lang = language ?? preferredLanguage
+        let diarize = separateSpeakers
+            ?? (UserDefaults.standard.object(forKey: Prefs.separateSpeakers) as? Bool ?? true)
+
         record.transcriptionState = .running
         record.language = lang
+        record.segments = []
+        record.speakerCount = 0
         update(record, save: false)
         scheduleSave()
+        transcribeProgress[id] = (0.01, "Đang chuẩn bị…")
 
         let task = Transcriber.transcribe(
             url: record.fileURL,
             locale: lang,
+            separateSpeakers: diarize,
             onPartial: { [weak self] partial in
                 Task { @MainActor in
                     guard let self, var current = self.recording(with: id) else { return }
@@ -337,21 +354,42 @@ final class LibraryStore: ObservableObject {
                     self.update(current, save: false)
                 }
             },
+            onProgress: { [weak self] fraction, label in
+                Task { @MainActor in
+                    self?.transcribeProgress[id] = (fraction, label)
+                }
+            },
             onFinish: { [weak self] result in
                 Task { @MainActor in
                     guard let self, var current = self.recording(with: id) else { return }
+                    self.transcribeProgress[id] = nil
+
                     switch result {
-                    case .success(let text):
-                        current.transcript = text
-                        current.summary = Summarizer.summary(text, duration: current.duration)
+                    case .success(let output):
+                        current.transcript = output.text
+                        current.segments = output.segments
+                        current.speakerCount = output.speakerCount
                         current.transcriptionState = .done
-                    case .failure:
-                        current.transcriptionState = current.hasTranscript ? .done : .failed
-                        if !current.hasTranscript {
-                            self.banner = "Chưa chuyển được văn bản. Kiểm tra quyền Nhận dạng giọng nói trong Cài đặt."
+                        self.update(current)
+                        if output.failedChunks > 0 {
+                            self.banner = "Đã chuyển văn bản, nhưng \(output.failedChunks) đoạn không nhận dạng được nên còn thiếu."
+                        }
+                        self.buildSummary(for: id, transcript: output.text, language: lang)
+
+                    case .failure(let error):
+                        // Partial text is kept, but the recording is never marked
+                        // done on a failure — that was the silent truncation.
+                        if current.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            current.transcriptionState = .failed
+                            self.update(current)
+                            self.banner = (error as? LocalizedError)?.errorDescription
+                                ?? "Chưa chuyển được văn bản."
+                        } else {
+                            current.transcriptionState = .failed
+                            self.update(current)
+                            self.banner = "Chỉ chuyển được một phần bản ghi. Chạm Tạo lại để chạy tiếp."
                         }
                     }
-                    self.update(current)
                     self.speechTasks[id] = nil
                 }
             }
@@ -359,11 +397,72 @@ final class LibraryStore: ObservableObject {
         speechTasks[id] = task
     }
 
+    /// Runs the summariser (Apple Intelligence when the device has it) and
+    /// stores which engine produced the text so the UI can say so.
+    func buildSummary(for id: UUID, transcript: String, language: String? = nil) {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard let record = recording(with: id) else { return }
+        let duration = record.duration
+        let localeCode = language ?? record.language
+
+        Task { @MainActor in
+            let output = await SummaryGenerator.summarize(
+                transcript: text,
+                duration: duration,
+                localeCode: localeCode
+            )
+            guard var current = self.recording(with: id) else { return }
+            guard current.transcript == transcript else { return }
+            current.summary = output.text
+            current.summaryEngine = output.engine
+            self.update(current)
+        }
+    }
+
     func regenerateSummary(id: UUID) {
-        guard var record = recording(with: id) else { return }
+        guard let record = recording(with: id) else { return }
         guard record.hasTranscript else { return }
-        record.summary = Summarizer.summary(record.transcript, duration: record.duration)
-        update(record)
+        buildSummary(for: id, transcript: record.transcript, language: record.language)
+    }
+
+    /// Re-labels speakers on an existing transcript without redoing recognition
+    /// when the segments still carry timing. A transcript that was typed or
+    /// edited has no timing left, so that case listens to the file again.
+    func separateSpeakers(id: UUID) {
+        guard let record = recording(with: id) else { return }
+        guard record.hasTranscript, record.transcriptionState != .running else { return }
+        guard FileManager.default.fileExists(atPath: record.fileURL.path) else {
+            banner = "Tệp âm thanh không còn trên máy."
+            return
+        }
+
+        let timed = record.segments.contains { $0.end > $0.start }
+        if !timed {
+            transcribe(id: id, force: true, separateSpeakers: true)
+            return
+        }
+
+        let segments = record.segments
+        let url = record.fileURL
+        transcribeProgress[id] = (0.5, "Đang tách người nói…")
+
+        Task.detached(priority: .userInitiated) {
+            let outcome = Diarizer.separate(segments: segments, audio: url)
+            await MainActor.run {
+                guard var current = self.recording(with: id) else { return }
+                self.transcribeProgress[id] = nil
+                current.segments = outcome.segments
+                current.speakerCount = outcome.speakerCount
+                current.transcript = TranscriptFormatter.plainText(from: outcome.segments)
+                if outcome.speakerCount > 1 {
+                    self.banner = "Đã tách \(outcome.speakerCount) người nói."
+                } else {
+                    self.banner = "Không tách được người nói — âm thanh có vẻ chỉ một giọng."
+                }
+                self.update(current)
+            }
+        }
     }
 
     func dismissBanner() {

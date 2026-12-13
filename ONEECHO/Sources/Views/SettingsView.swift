@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.autoTranscribe) private var autoTranscribe = true
     @AppStorage(Prefs.haptics) private var hapticsEnabled = true
     @AppStorage(Prefs.speechLanguage) private var language = ""
+    @AppStorage(Prefs.separateSpeakers) private var separateSpeakers = true
 
     @State private var showDeleteAll = false
 
@@ -107,6 +108,13 @@ struct SettingsView: View {
                 )
                 Divider().background(Echo.border)
                 toggleRow(
+                    icon: "person.2.wave.2",
+                    title: "Tách người nói",
+                    subtitle: "Gắn nhãn Người nói 1 / 2 theo giọng, ngay trên máy",
+                    isOn: $separateSpeakers
+                )
+                Divider().background(Echo.border)
+                toggleRow(
                     icon: "hand.tap",
                     title: "Phản hồi rung",
                     subtitle: "Rung nhẹ khi chạm và khi lưu",
@@ -114,6 +122,12 @@ struct SettingsView: View {
                 )
                 Divider().background(Echo.border)
                 languageRow
+                Divider().background(Echo.border)
+                infoRow(
+                    icon: "sparkles",
+                    title: "Tóm tắt",
+                    subtitle: SummaryGenerator.availabilityLabel
+                )
                 Divider().background(Echo.border)
                 infoRow(
                     icon: "lock.shield",

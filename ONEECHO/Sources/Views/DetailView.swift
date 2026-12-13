@@ -128,6 +128,7 @@ struct DetailView: View {
                 }
                 Button { openTrim(recording) } label: { Label("Cắt đoạn âm thanh", systemImage: "scissors") }
                 Button { enhance(recording) } label: { Label("Làm sạch âm thanh", systemImage: "wand.and.stars") }
+                Button { separateSpeakers(recording) } label: { Label("Tách người nói", systemImage: "person.2.wave.2") }
                 Button { store.duplicate(recording) } label: { Label("Nhân bản", systemImage: "square.on.square") }
                 Button { sheet = ActiveSheet(kind: .export(recording)) } label: {
                     Label("Xuất bản ghi", systemImage: "square.and.arrow.up")
@@ -281,45 +282,149 @@ struct DetailView: View {
 
     // MARK: - Transcript
 
+    @ViewBuilder
     private func transcriptMeta(_ recording: Recording) -> some View {
-        HStack(spacing: 8) {
-            if recording.hasTranscript {
-                Text(Fmt.readingTime(recording.transcript))
-                    .font(.echo(11.5))
-                    .foregroundStyle(Echo.muted)
-            } else if recording.transcriptionState == .running {
-                ProgressView().controlSize(.mini).tint(Echo.accent)
-                Text("Đang chuyển văn bản…")
-                    .font(.echo(11.5))
-                    .foregroundStyle(Echo.muted)
-            } else {
-                Text("Chưa có văn bản")
-                    .font(.echo(11.5))
-                    .foregroundStyle(Echo.muted)
-            }
-            Spacer()
-            if recording.hasTranscript {
-                Button {
-                    UIPasteboard.general.string = recording.transcript
-                    Haptics.success()
-                } label: {
-                    Label("Chép", systemImage: "doc.on.doc")
-                        .font(.echo(11.5, .semibold))
-                        .foregroundStyle(Echo.muted)
-                }
-                .buttonStyle(.plain)
+        let progress = store.transcribeProgress[recording.id]
 
-                Button {
-                    exportText(recording)
-                } label: {
-                    Label("Xuất .txt", systemImage: "arrow.down.doc")
-                        .font(.echo(11.5, .semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let progress {
+                    Text(progress.label)
+                        .font(.echo(11.5, .medium))
+                        .foregroundStyle(Echo.accent)
+                    Spacer()
+                    Text("\(Int((min(max(progress.fraction, 0), 1) * 100).rounded()))%")
+                        .font(.numeral(11.5, .medium))
+                        .foregroundStyle(Echo.accent)
+                } else if recording.hasTranscript {
+                    Text(Fmt.readingTime(recording.transcript))
+                        .font(.echo(11.5))
                         .foregroundStyle(Echo.muted)
+                    if recording.hasSeparatedSpeakers {
+                        Text("· \(recording.speakerCount) người nói")
+                            .font(.echo(11.5))
+                            .foregroundStyle(Echo.muted)
+                    }
+                    Spacer()
+                    copyButtons(recording)
+                } else if recording.transcriptionState == .running {
+                    ProgressView().controlSize(.mini).tint(Echo.accent)
+                    Text("Đang chuyển văn bản…")
+                        .font(.echo(11.5))
+                        .foregroundStyle(Echo.muted)
+                    Spacer()
+                } else {
+                    Text("Chưa có văn bản")
+                        .font(.echo(11.5))
+                        .foregroundStyle(Echo.muted)
+                    Spacer()
                 }
-                .buttonStyle(.plain)
+            }
+
+            if let progress {
+                ProgressView(value: min(max(progress.fraction, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(Echo.accent)
             }
         }
         .padding(.horizontal, 2)
+    }
+
+    private func copyButtons(_ recording: Recording) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                UIPasteboard.general.string = recording.transcript
+                Haptics.success()
+            } label: {
+                Label("Chép", systemImage: "doc.on.doc")
+                    .font(.echo(11.5, .semibold))
+                    .foregroundStyle(Echo.muted)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                exportText(recording)
+            } label: {
+                Label("Xuất .txt", systemImage: "arrow.down.doc")
+                    .font(.echo(11.5, .semibold))
+                    .foregroundStyle(Echo.muted)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Renders the transcript as readable blocks. Without speaker labels the
+    /// blocks are still cut every few sentences — a long recording used to land
+    /// on screen as one unbroken wall of text.
+    @ViewBuilder
+    private func transcriptBody(_ recording: Recording) -> some View {
+        let source = recording.segments.isEmpty
+            ? TranscriptFormatter.segments(fromFlatText: recording.transcript)
+            : recording.segments
+        let turns = TranscriptFormatter.turns(from: source)
+        let separated = recording.hasSeparatedSpeakers
+
+        if turns.isEmpty {
+            Text(recording.transcript)
+                .font(.echo(15))
+                .foregroundStyle(Echo.text.opacity(0.92))
+                .lineSpacing(6)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: separated ? 16 : 14) {
+                ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
+                    turnView(turn, separated: separated)
+                }
+            }
+        }
+    }
+
+    private func turnView(_ turn: TranscriptTurn, separated: Bool) -> some View {
+        let labeled = separated && turn.speaker > 0
+        let tint = speakerColor(turn.speaker)
+
+        return VStack(alignment: .leading, spacing: 5) {
+            if labeled {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 7, height: 7)
+                    Text(TranscriptFormatter.speakerName(turn.speaker))
+                        .font(.echo(11, .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(tint)
+                    if turn.start > 0.5 {
+                        Text(Fmt.duration(turn.start))
+                            .font(.numeral(10.5, .medium))
+                            .foregroundStyle(Echo.muted)
+                    }
+                }
+            }
+
+            Text(turn.text)
+                .font(.echo(15))
+                .foregroundStyle(Echo.text.opacity(0.92))
+                .lineSpacing(6)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, labeled ? 13 : 0)
+                .overlay(alignment: .leading) {
+                    if labeled {
+                        Capsule()
+                            .fill(tint.opacity(0.35))
+                            .frame(width: 2.5)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func speakerColor(_ speaker: Int) -> Color {
+        switch speaker {
+        case 1: return Echo.accent
+        case 2: return Echo.cyan
+        case 3: return Echo.warning
+        default: return Echo.muted
+        }
     }
 
     private var tabPicker: some View {
@@ -373,20 +478,18 @@ struct DetailView: View {
                             PrimaryButton("Lưu văn bản", systemImage: "checkmark") {
                                 var updated = recording
                                 updated.transcript = draft
-                                if !updated.hasSummary {
-                                    updated.summary = Summarizer.summary(draft, duration: updated.duration)
-                                }
+                                // Edited text no longer matches the timed segments
+                                // the speaker labels were built from.
+                                updated.segments = TranscriptFormatter.segments(fromFlatText: draft)
+                                updated.speakerCount = updated.hasSeparatedSpeakers ? updated.speakerCount : 0
                                 store.update(updated)
+                                store.buildSummary(for: updated.id, transcript: draft, language: updated.language)
                                 editing = false
                                 Haptics.success()
                             }
                         }
                     } else {
-                        Text(recording.transcript)
-                            .font(.echo(15))
-                            .foregroundStyle(Echo.text.opacity(0.92))
-                            .lineSpacing(6)
-                            .fixedSize(horizontal: false, vertical: true)
+                        transcriptBody(recording)
 
                         HStack(spacing: 10) {
                             SecondaryButton("Sửa", systemImage: "pencil") {
@@ -398,6 +501,18 @@ struct DetailView: View {
                             }
                         }
                         .padding(.top, 4)
+
+                        if !recording.hasSeparatedSpeakers, recording.transcriptionState != .running {
+                            Button {
+                                Haptics.selection()
+                                separateSpeakers(recording)
+                            } label: {
+                                Label("Tách người nói", systemImage: "person.2.wave.2")
+                                    .font(.echo(12.5, .semibold))
+                                    .foregroundStyle(Echo.accent)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
@@ -448,21 +563,25 @@ struct DetailView: View {
     private func summaryTab(_ recording: Recording) -> some View {
         if recording.hasSummary {
             EchoCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 7) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 12))
                             .foregroundStyle(Echo.accent)
-                        Text("Tóm tắt trên thiết bị")
+                        Text(recording.summaryEngineLabel)
                             .font(.echo(11, .bold))
                             .tracking(1)
                             .foregroundStyle(Echo.muted)
+                        Spacer()
+                        if recording.hasSeparatedSpeakers {
+                            Text("\(recording.speakerCount) người nói")
+                                .font(.echo(11))
+                                .foregroundStyle(Echo.muted)
+                        }
                     }
-                    Text(recording.summary)
-                        .font(.echo(15))
-                        .foregroundStyle(Echo.text.opacity(0.92))
-                        .lineSpacing(6)
-                        .fixedSize(horizontal: false, vertical: true)
+
+                    summaryBody(recording.summary)
+
                     SecondaryButton("Tạo lại tóm tắt", systemImage: "arrow.triangle.2.circlepath") {
                         store.regenerateSummary(id: recording.id)
                     }
@@ -500,6 +619,93 @@ struct DetailView: View {
         }
     }
 
+    private static let summaryLabels: Set<String> = [
+        "TÓM TẮT", "Ý CHÍNH", "VIỆC CẦN LÀM", "NỘI DUNG", "KẾT LUẬN", "GHI CHÚ", "CHỦ ĐỀ"
+    ]
+
+    /// The on-device model answers in labelled sections and dash bullets; the
+    /// extractive fallback answers in plain paragraphs. Both render here —
+    /// labels as small caps, dashes as real bullets, the rest as prose.
+    private func summaryBody(_ text: String) -> some View {
+        let lines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                if let section = summarySection(line) {
+                    Text(section.label)
+                        .font(.echo(11, .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(Echo.accent)
+                        .padding(.top, 6)
+                    if !section.body.isEmpty {
+                        Text(section.body)
+                            .font(.echo(15))
+                            .foregroundStyle(Echo.text.opacity(0.92))
+                            .lineSpacing(6)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if let bullet = summaryBullet(line) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle()
+                            .fill(Echo.accent.opacity(0.55))
+                            .frame(width: 4.5, height: 4.5)
+                            .offset(y: -2)
+                        Text(bullet)
+                            .font(.echo(14.5))
+                            .foregroundStyle(Echo.text.opacity(0.92))
+                            .lineSpacing(5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text(line)
+                        .font(.echo(15))
+                        .foregroundStyle(Echo.text.opacity(0.92))
+                        .lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Handles "TÓM TẮT:" on its own line and "TÓM TẮT: nội dung" on one line,
+    /// which is the form the model usually emits.
+    private func summarySection(_ line: String) -> (label: String, body: String)? {
+        var candidate = line
+        // Strip the markdown decoration models add unprompted: "## ", "**", "- ".
+        while let first = candidate.first, first == "#" || first == "*" || first == "-" {
+            candidate = String(candidate.dropFirst())
+        }
+        candidate = candidate
+            .replacingOccurrences(of: "*", with: "")
+            .trimmingCharacters(in: .whitespaces)
+
+        guard let colon = candidate.firstIndex(of: ":") else { return nil }
+        let head = String(candidate[candidate.startIndex..<colon]).trimmingCharacters(in: .whitespaces)
+        let tail = String(candidate[candidate.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+        guard !head.isEmpty, head.count <= 28 else { return nil }
+
+        // "Anh ấy nói: …" is prose, not a section — a label is upper case or
+        // one of the few the prompt asks for.
+        let letters = head.filter { $0.isLetter }
+        guard !letters.isEmpty else { return nil }
+        let upper = head.uppercased()
+        let uppercaseShare = Double(letters.filter { $0.isUppercase }.count) / Double(letters.count)
+        guard uppercaseShare >= 0.8 || Self.summaryLabels.contains(upper) else { return nil }
+        return (upper, tail)
+    }
+
+    private func summaryBullet(_ line: String) -> String? {
+        for prefix in ["- ", "• ", "* ", "+ "] where line.hasPrefix(prefix) {
+            let body = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            return body.isEmpty ? nil : body
+        }
+        return nil
+    }
+
     // MARK: - Info
 
     private func infoCard(_ recording: Recording) -> some View {
@@ -511,6 +717,9 @@ struct DetailView: View {
                 infoRow(label: "Thư mục", value: store.folderName(for: recording.folderID) ?? "Chưa xếp")
                 infoRow(label: "Ngôn ngữ", value: SpeechLanguage.name(for: recording.language))
                 infoRow(label: "Số từ", value: recording.hasTranscript ? "\(Fmt.words(recording.transcript))" : "—")
+                if recording.hasSeparatedSpeakers {
+                    infoRow(label: "Người nói", value: "\(recording.speakerCount)")
+                }
             }
         }
     }
@@ -600,5 +809,11 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// Re-labels speakers on an existing transcript; the store shows its own
+    /// progress, so there is no busy overlay here.
+    private func separateSpeakers(_ recording: Recording) {
+        store.separateSpeakers(id: recording.id)
     }
 }

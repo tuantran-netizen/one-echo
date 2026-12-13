@@ -40,6 +40,9 @@ struct Recording: Identifiable, Codable, Hashable {
     var isFavorite: Bool = false
     var transcript: String = ""
     var summary: String = ""
+    var segments: [TranscriptSegment] = []
+    var speakerCount: Int = 0
+    var summaryEngine: String = ""
     var peaks: [Float] = []
     var transcriptionState: TranscriptionState = .idle
     var language: String = "vi-VN"
@@ -55,6 +58,14 @@ struct Recording: Identifiable, Codable, Hashable {
         !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    var hasSeparatedSpeakers: Bool {
+        speakerCount > 1 && segments.contains { $0.speaker > 0 }
+    }
+
+    var summaryEngineLabel: String {
+        (SummaryEngine(rawValue: summaryEngine) ?? .extractive).label
+    }
+
     var metaLine: String {
         "\(Fmt.clock(createdAt)) · \(Fmt.duration(duration))"
     }
@@ -68,6 +79,9 @@ struct Recording: Identifiable, Codable, Hashable {
          isFavorite: Bool = false,
          transcript: String = "",
          summary: String = "",
+         segments: [TranscriptSegment] = [],
+         speakerCount: Int = 0,
+         summaryEngine: String = "",
          peaks: [Float] = [],
          transcriptionState: TranscriptionState = .idle,
          language: String = "vi-VN",
@@ -81,6 +95,9 @@ struct Recording: Identifiable, Codable, Hashable {
         self.isFavorite = isFavorite
         self.transcript = transcript
         self.summary = summary
+        self.segments = segments
+        self.speakerCount = speakerCount
+        self.summaryEngine = summaryEngine
         self.peaks = peaks
         self.transcriptionState = transcriptionState
         self.language = language
@@ -90,7 +107,8 @@ struct Recording: Identifiable, Codable, Hashable {
     // Tolerant decoding: a missing key must not wipe the whole library.
     private enum CodingKeys: String, CodingKey {
         case id, title, fileName, createdAt, duration, folderID, isFavorite
-        case transcript, summary, peaks, transcriptionState, language, fileSize
+        case transcript, summary, segments, speakerCount, summaryEngine
+        case peaks, transcriptionState, language, fileSize
     }
 
     init(from decoder: Decoder) throws {
@@ -104,6 +122,9 @@ struct Recording: Identifiable, Codable, Hashable {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         transcript = try c.decodeIfPresent(String.self, forKey: .transcript) ?? ""
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        segments = try c.decodeIfPresent([TranscriptSegment].self, forKey: .segments) ?? []
+        speakerCount = try c.decodeIfPresent(Int.self, forKey: .speakerCount) ?? 0
+        summaryEngine = try c.decodeIfPresent(String.self, forKey: .summaryEngine) ?? ""
         peaks = try c.decodeIfPresent([Float].self, forKey: .peaks) ?? []
         transcriptionState = try c.decodeIfPresent(TranscriptionState.self, forKey: .transcriptionState) ?? .idle
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? "vi-VN"

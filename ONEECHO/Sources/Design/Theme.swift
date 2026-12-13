@@ -7,6 +7,7 @@ enum Prefs {
     static let appearance = "appearance"
     static let autoTranscribe = "autoTranscribe"
     static let speechLanguage = "speechLanguage"
+    static let separateSpeakers = "separateSpeakers"
     static let haptics = "haptics"
     static let hasOnboarded = "hasOnboarded"
     static let sortOption = "sortOption"
