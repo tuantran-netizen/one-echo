@@ -1,7 +1,6 @@
 import AVFoundation
 import Combine
 import Foundation
-import Speech
 
 @MainActor
 final class LibraryStore: ObservableObject {
@@ -10,7 +9,7 @@ final class LibraryStore: ObservableObject {
     @Published var banner: String?
 
     private var saveTask: Task<Void, Never>?
-    private var speechTasks: [UUID: SFSpeechRecognitionTask] = [:]
+    private var speechTasks: [UUID: TranscriptionJob] = [:]
     private var didLoad = false
 
     private struct Payload: Codable {

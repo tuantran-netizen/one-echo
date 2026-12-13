@@ -4,6 +4,7 @@ DerivedData/
 *.ipa
 *.xcarchive
 *.dSYM.zip
+dist/
 
 # Xcode project is generated from ONEECHO/project.yml
 ONEECHO/ONEECHO.xcodeproj/
