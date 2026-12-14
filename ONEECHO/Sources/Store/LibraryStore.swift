@@ -505,11 +505,6 @@ final class LibraryStore: ObservableObject {
         update(record)
     }
 
-    /// What the live pane translates into during a recording.
-    var liveTranslationTarget: String {
-        UserDefaults.standard.string(forKey: Prefs.liveTranslationTarget) ?? "en"
-    }
-
     func dismissBanner() {
         banner = nil
     }

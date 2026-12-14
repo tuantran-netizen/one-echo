@@ -41,11 +41,6 @@ enum Translator {
         TranslationTarget(code: "ru", name: "Tiếng Nga")
     ]
 
-    static var isAvailable: Bool {
-        if #available(iOS 18.0, *) { return true }
-        return false
-    }
-
     static func name(for code: String) -> String {
         targets.first { $0.code == code }?.name ?? code
     }
