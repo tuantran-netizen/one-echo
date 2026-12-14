@@ -223,7 +223,15 @@ struct TranslationTab: View {
     private func start() {
         guard recording.hasTranscript, !working else { return }
         failure = nil
-        configuration = Translator.configuration(source: recording.language, target: target)
+        // Same reason as the live box: an equal configuration does not re-run
+        // the task, and pressing "Dịch" again with the same target must.
+        if var existing = configuration,
+           existing.target == Locale.Language(identifier: Translator.base(target)) {
+            existing.invalidate()
+            configuration = existing
+        } else {
+            configuration = Translator.configuration(source: recording.language, target: target)
+        }
     }
 
     private func run(_ session: TranslationSession) async {
@@ -276,7 +284,8 @@ struct LiveTranslationBox: View {
     @State private var configuration: TranslationSession.Configuration?
     @State private var output = ""
     @State private var working = false
-    @State private var lastRequested = ""
+    @State private var pending = false
+    @State private var lastTranslated = ""
 
     var body: some View {
         Group {
@@ -299,27 +308,51 @@ struct LiveTranslationBox: View {
         .onChange(of: text) { _ in schedule() }
         .onChange(of: target) { _ in
             output = ""
-            lastRequested = ""
+            lastTranslated = ""
+            pending = false
+            configuration = nil
             schedule()
         }
         .onAppear(perform: schedule)
     }
 
+    /// `.translationTask` re-runs its action when the configuration compares
+    /// unequal, and two configurations built for the same pair compare equal —
+    /// so handing it a fresh value per sentence runs the action once and then
+    /// sits still. `invalidate()` bumps the version, which is the field the
+    /// equality actually looks at.
     private func schedule() {
-        guard !working else { return }
         let source = Translator.liveSource(text)
-        guard !source.isEmpty, source != lastRequested else { return }
-        lastRequested = source
-        configuration = Translator.configuration(source: nil, target: target)
+        guard !source.isEmpty, source != lastTranslated else { return }
+        if working {
+            // A sentence that landed mid-flight would otherwise never be
+            // translated; it is picked up when the current one returns.
+            pending = true
+            return
+        }
+        if var existing = configuration,
+           existing.target == Locale.Language(identifier: Translator.base(target)) {
+            existing.invalidate()
+            configuration = existing
+        } else {
+            configuration = Translator.configuration(source: nil, target: target)
+        }
     }
 
     private func run(_ session: TranslationSession) async {
         let source = Translator.liveSource(text)
         guard !source.isEmpty else { return }
         working = true
-        defer { working = false }
+        defer {
+            working = false
+            if pending {
+                pending = false
+                schedule()
+            }
+        }
         if let translated = try? await Translator.translate(source, using: session), !translated.isEmpty {
             output = translated
+            lastTranslated = source
         }
     }
 }

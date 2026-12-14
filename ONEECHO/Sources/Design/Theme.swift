@@ -15,6 +15,7 @@ enum Prefs {
     static let whisperModel = "whisperModel"
     static let autoDetectLanguage = "autoDetectLanguage"
     static let liveTranslationTarget = "liveTranslationTarget"
+    static let liveTranslationEnabled = "liveTranslationEnabled"
 }
 
 enum AppearanceMode: String, CaseIterable, Identifiable {

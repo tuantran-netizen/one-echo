@@ -513,7 +513,9 @@ final class LibraryStore: ObservableObject {
     func dismissBanner() {
         banner = nil
     }
-}enum SpeechLanguage {
+}
+
+enum SpeechLanguage {
     static let supported: [(code: String, name: String)] = [
         ("vi-VN", "Tiếng Việt"),
         ("en-US", "English (US)"),

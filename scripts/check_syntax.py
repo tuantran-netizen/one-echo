@@ -22,6 +22,36 @@ class Frame:
         self.depth = 0            # paren depth inside interpolation
 
 
+# A closing brace may legitimately run straight into these: they continue the
+# statement the brace ended rather than starting a new one.
+CONTINUATIONS = {'else', 'catch', 'while', 'where', 'in', 'rethrows'}
+
+
+def glued_after_brace(text, index):
+    """The word glued to a closing brace, when gluing it is a statement error.
+
+    Swift wants a separator between statements on one line, so `}enum X {` is
+    rejected where `} else {` and `} catch {` are fine. This is the damage a
+    text edit does when it eats a newline, and a bracket counter cannot see it
+    because both halves are well-formed tokens.
+    """
+    j = index + 1
+    n = len(text)
+    if j >= n:
+        return None
+    if text[j] == '#':          # #if / #endif / #sourceLocation on one line
+        return None
+    if not (text[j].isalpha() or text[j] in '_@'):
+        return None
+    if text[j] == '@':          # an attribute never continues a statement
+        return text[j:j + 24].split(None, 1)[0]
+    k = j
+    while k < n and (text[k].isalnum() or text[k] == '_'):
+        k += 1
+    word = text[j:k]
+    return None if word in CONTINUATIONS else word
+
+
 def scan(path: pathlib.Path):
     text = path.read_text(encoding='utf-8')
     problems = []
@@ -131,6 +161,13 @@ def scan(path: pathlib.Path):
                 if want != CLOSE[ch]:
                     problems.append(
                         f'{line}: {ch!r} closes {want!r} opened on line {opened}'
+                    )
+            if ch == '}':
+                glued = glued_after_brace(text, i)
+                if glued:
+                    problems.append(
+                        f'{line}: {glued!r} follows a closing brace on the same '
+                        'line; the new statement needs a line break or a ;'
                     )
         i += 1
 

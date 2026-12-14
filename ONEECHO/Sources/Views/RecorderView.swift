@@ -9,12 +9,15 @@ struct RecorderView: View {
 
     @AppStorage(Prefs.liveTranslationTarget) private var translationTarget = "en"
     @AppStorage(Prefs.autoDetectLanguage) private var autoDetect = true
+    /// Remembered across recordings: once someone has picked a translation
+    /// target, the language pack is already on the device and there is nothing
+    /// left to prompt for.
+    @AppStorage(Prefs.liveTranslationEnabled) private var translateLive = false
 
     @State private var activeAlert: RecorderAlert?
     @State private var showDiscardWarning = false
     @State private var blink = false
     @State private var didFinish = false
-    @State private var translateLive = false
 
     private enum RecorderAlert: Identifiable {
         case permission
