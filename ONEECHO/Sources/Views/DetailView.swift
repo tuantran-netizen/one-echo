@@ -16,11 +16,12 @@ struct DetailView: View {
     @State private var busyText: String?
 
     enum Tab: String, CaseIterable {
-        case transcript, summary
+        case transcript, translation, summary
 
         var title: String {
             switch self {
             case .transcript: return "Bản ghi"
+            case .translation: return "Dịch"
             case .summary: return "Tóm tắt"
             }
         }
@@ -436,8 +437,34 @@ struct DetailView: View {
         switch tab {
         case .transcript:
             transcriptTab(recording)
+        case .translation:
+            translationTab(recording)
         case .summary:
             summaryTab(recording)
+        }
+    }
+
+    @ViewBuilder
+    private func translationTab(_ recording: Recording) -> some View {
+        if #available(iOS 18.0, *) {
+            TranslationTab(recording: recording)
+        } else {
+            EchoCard {
+                VStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 26))
+                        .foregroundStyle(Echo.muted)
+                    Text("Cần iOS 18 để dịch")
+                        .font(.echo(16, .semibold))
+                        .foregroundStyle(Echo.text)
+                    Text("Bản dịch dùng bộ dịch trên máy của Apple, có từ iOS 18.")
+                        .font(.echo(12.5))
+                        .foregroundStyle(Echo.muted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
         }
     }
 
@@ -716,6 +743,12 @@ struct DetailView: View {
                 infoRow(label: "Dung lượng", value: Fmt.bytes(recording.fileSize))
                 infoRow(label: "Thư mục", value: store.folderName(for: recording.folderID) ?? "Chưa xếp")
                 infoRow(label: "Ngôn ngữ", value: SpeechLanguage.name(for: recording.language))
+                if !recording.transcriptionEngine.isEmpty {
+                    infoRow(label: "Nhận dạng", value: recording.transcriptionEngine)
+                }
+                if recording.hasTranslation {
+                    infoRow(label: "Bản dịch", value: Translator.name(for: recording.translationTarget))
+                }
                 infoRow(label: "Số từ", value: recording.hasTranscript ? "\(Fmt.words(recording.transcript))" : "—")
                 if recording.hasSeparatedSpeakers {
                     infoRow(label: "Người nói", value: "\(recording.speakerCount)")

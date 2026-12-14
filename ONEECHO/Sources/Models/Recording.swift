@@ -43,6 +43,12 @@ struct Recording: Identifiable, Codable, Hashable {
     var segments: [TranscriptSegment] = []
     var speakerCount: Int = 0
     var summaryEngine: String = ""
+    var transcriptionEngine: String = ""
+    /// Paragraphs of the machine translation, in the same order as the
+    /// transcript's paragraphs so a speaker keeps their lines.
+    var translation: [TranslationLine] = []
+    var translationSource: String = ""
+    var translationTarget: String = ""
     var peaks: [Float] = []
     var transcriptionState: TranscriptionState = .idle
     var language: String = "vi-VN"
@@ -60,6 +66,10 @@ struct Recording: Identifiable, Codable, Hashable {
 
     var hasSeparatedSpeakers: Bool {
         speakerCount > 1 && segments.contains { $0.speaker > 0 }
+    }
+
+    var hasTranslation: Bool {
+        !translation.isEmpty
     }
 
     var summaryEngineLabel: String {
@@ -82,6 +92,10 @@ struct Recording: Identifiable, Codable, Hashable {
          segments: [TranscriptSegment] = [],
          speakerCount: Int = 0,
          summaryEngine: String = "",
+         transcriptionEngine: String = "",
+         translation: [TranslationLine] = [],
+         translationSource: String = "",
+         translationTarget: String = "",
          peaks: [Float] = [],
          transcriptionState: TranscriptionState = .idle,
          language: String = "vi-VN",
@@ -98,6 +112,10 @@ struct Recording: Identifiable, Codable, Hashable {
         self.segments = segments
         self.speakerCount = speakerCount
         self.summaryEngine = summaryEngine
+        self.transcriptionEngine = transcriptionEngine
+        self.translation = translation
+        self.translationSource = translationSource
+        self.translationTarget = translationTarget
         self.peaks = peaks
         self.transcriptionState = transcriptionState
         self.language = language
@@ -107,7 +125,8 @@ struct Recording: Identifiable, Codable, Hashable {
     // Tolerant decoding: a missing key must not wipe the whole library.
     private enum CodingKeys: String, CodingKey {
         case id, title, fileName, createdAt, duration, folderID, isFavorite
-        case transcript, summary, segments, speakerCount, summaryEngine
+        case transcript, summary, segments, speakerCount, summaryEngine, transcriptionEngine
+        case translation, translationSource, translationTarget
         case peaks, transcriptionState, language, fileSize
     }
 
@@ -125,6 +144,10 @@ struct Recording: Identifiable, Codable, Hashable {
         segments = try c.decodeIfPresent([TranscriptSegment].self, forKey: .segments) ?? []
         speakerCount = try c.decodeIfPresent(Int.self, forKey: .speakerCount) ?? 0
         summaryEngine = try c.decodeIfPresent(String.self, forKey: .summaryEngine) ?? ""
+        transcriptionEngine = try c.decodeIfPresent(String.self, forKey: .transcriptionEngine) ?? ""
+        translation = try c.decodeIfPresent([TranslationLine].self, forKey: .translation) ?? []
+        translationSource = try c.decodeIfPresent(String.self, forKey: .translationSource) ?? ""
+        translationTarget = try c.decodeIfPresent(String.self, forKey: .translationTarget) ?? ""
         peaks = try c.decodeIfPresent([Float].self, forKey: .peaks) ?? []
         transcriptionState = try c.decodeIfPresent(TranscriptionState.self, forKey: .transcriptionState) ?? .idle
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? "vi-VN"

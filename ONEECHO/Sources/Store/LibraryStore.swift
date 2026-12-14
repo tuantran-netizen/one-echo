@@ -337,6 +337,16 @@ final class LibraryStore: ObservableObject {
         let diarize = separateSpeakers
             ?? (UserDefaults.standard.object(forKey: Prefs.separateSpeakers) as? Bool ?? true)
 
+        let neuralWanted = UserDefaults.standard.object(forKey: Prefs.neuralEngine) as? Bool ?? true
+        let model = WhisperModelSize.selected
+        let neuralReady = WhisperEngine.isDownloaded(model)
+        let useNeural = neuralWanted && neuralReady
+        let autoDetect = UserDefaults.standard.object(forKey: Prefs.autoDetectLanguage) as? Bool ?? true
+
+        if neuralWanted, !neuralReady {
+            banner = "Chưa tải mô hình \(model.fileName). Vào Cài đặt → Nhận dạng AI để tải."
+        }
+
         record.transcriptionState = .running
         record.language = lang
         record.segments = []
@@ -349,6 +359,9 @@ final class LibraryStore: ObservableObject {
             url: record.fileURL,
             locale: lang,
             separateSpeakers: diarize,
+            useNeural: useNeural,
+            neuralModel: model,
+            autoDetectLanguage: autoDetect,
             onPartial: { [weak self] partial in
                 Task { @MainActor in
                     guard let self, var current = self.recording(with: id) else { return }
@@ -371,12 +384,19 @@ final class LibraryStore: ObservableObject {
                         current.transcript = output.text
                         current.segments = output.segments
                         current.speakerCount = output.speakerCount
+                        current.transcriptionEngine = output.engine
+                        current.language = output.language
                         current.transcriptionState = .done
                         self.update(current)
                         if output.failedChunks > 0 {
                             self.banner = "Đã chuyển văn bản, nhưng \(output.failedChunks) đoạn không nhận dạng được nên còn thiếu."
                         }
-                        self.buildSummary(for: id, transcript: output.text, language: lang)
+                        self.buildSummary(for: id, transcript: output.text, language: output.language)
+                        // The model costs hundreds of megabytes of RAM while
+                        // loaded, so it goes away once the queue is empty.
+                        if self.speechTasks.count <= 1 {
+                            await WhisperEngine.shared.releaseModels()
+                        }
 
                     case .failure(let error):
                         // Partial text is kept, but the recording is never marked
@@ -467,12 +487,33 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Stores a finished translation. The source and target travel with it so
+    /// the tab can say what it is looking at even after a relaunch.
+    func setTranslation(_ lines: [TranslationLine], source: String, target: String, for id: UUID) {
+        guard var record = recording(with: id) else { return }
+        record.translation = lines
+        record.translationSource = source
+        record.translationTarget = target
+        update(record)
+    }
+
+    func clearTranslation(for id: UUID) {
+        guard var record = recording(with: id) else { return }
+        record.translation = []
+        record.translationSource = ""
+        record.translationTarget = ""
+        update(record)
+    }
+
+    /// What the live pane translates into during a recording.
+    var liveTranslationTarget: String {
+        UserDefaults.standard.string(forKey: Prefs.liveTranslationTarget) ?? "en"
+    }
+
     func dismissBanner() {
         banner = nil
     }
-}
-
-enum SpeechLanguage {
+}enum SpeechLanguage {
     static let supported: [(code: String, name: String)] = [
         ("vi-VN", "Tiếng Việt"),
         ("en-US", "English (US)"),
@@ -491,6 +532,18 @@ enum SpeechLanguage {
 
     static func name(for code: String) -> String {
         supported.first { $0.code == code }?.name ?? code
+    }
+
+    /// Maps a bare recogniser subtag ("vi", "en", "zh") back onto the code the
+    /// rest of the app stores and displays.
+    static func code(matching raw: String, fallback: String) -> String {
+        let needle = raw.lowercased()
+        guard !needle.isEmpty else { return fallback }
+        if let exact = supported.first(where: { $0.code.lowercased() == needle }) { return exact.code }
+        if let prefixed = supported.first(where: { $0.code.lowercased().hasPrefix(needle + "-") }) {
+            return prefixed.code
+        }
+        return fallback
     }
 
     static func deviceDefault() -> String {

@@ -11,6 +11,10 @@ enum Prefs {
     static let haptics = "haptics"
     static let hasOnboarded = "hasOnboarded"
     static let sortOption = "sortOption"
+    static let neuralEngine = "neuralEngine"
+    static let whisperModel = "whisperModel"
+    static let autoDetectLanguage = "autoDetectLanguage"
+    static let liveTranslationTarget = "liveTranslationTarget"
 }
 
 enum AppearanceMode: String, CaseIterable, Identifiable {

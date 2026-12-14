@@ -2,7 +2,7 @@ import Foundation
 
 /// One timed line of transcript. `speaker` is 0 when speakers were not
 /// separated, otherwise 1...n ordered by first appearance talk time.
-struct TranscriptSegment: Codable, Hashable, Identifiable {
+struct TranscriptSegment: Codable, Hashable, Identifiable, Sendable {
     var id: UUID
     var start: TimeInterval
     var end: TimeInterval
@@ -93,6 +93,12 @@ enum TranscriptFormatter {
             }
         }
         return result
+    }
+
+    /// Sentence boundaries, exposed for the live translation pane and anything
+    /// else that needs to know when a thought has finished.
+    static func sentences(_ text: String) -> [String] {
+        splitSentences(text)
     }
 
     // MARK: - Internals

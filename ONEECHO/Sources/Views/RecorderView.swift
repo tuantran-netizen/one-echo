@@ -7,10 +7,14 @@ struct RecorderView: View {
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage(Prefs.liveTranslationTarget) private var translationTarget = "en"
+    @AppStorage(Prefs.autoDetectLanguage) private var autoDetect = true
+
     @State private var activeAlert: RecorderAlert?
     @State private var showDiscardWarning = false
     @State private var blink = false
     @State private var didFinish = false
+    @State private var translateLive = false
 
     private enum RecorderAlert: Identifiable {
         case permission
@@ -44,17 +48,15 @@ struct RecorderView: View {
 
             VStack(spacing: 0) {
                 topBar
-                Spacer(minLength: 8)
                 timerBlock
                 bars
-                caption
-                Spacer(minLength: 8)
+                livePane
                 controls
                 hint
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 26)
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 16)
         }
         .onAppear(perform: prepare)
         .onDisappear(perform: saveIfStillRecording)
@@ -110,7 +112,7 @@ struct RecorderView: View {
         .interactiveDismissDisabled(recorder.isRecording)
     }
 
-    // MARK: - Sections
+    // MARK: - Top
 
     private var topBar: some View {
         HStack {
@@ -126,7 +128,7 @@ struct RecorderView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Echo.muted)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 36, height: 36)
                     .background(Echo.surface2, in: Circle())
             }
             .buttonStyle(.plain)
@@ -140,25 +142,27 @@ struct RecorderView: View {
 
             Spacer()
 
-            Text(store.preferredLanguageCode)
-                .font(.echo(11, .semibold))
+            Text(autoDetect ? "TỰ ĐỘNG" : store.preferredLanguageCode)
+                .font(.echo(10.5, .semibold))
                 .foregroundStyle(Echo.accent)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.vertical, 6)
                 .background(Echo.accent.opacity(0.12), in: Capsule())
         }
     }
 
+    /// The clock sits right under the bar so everything below it belongs to the
+    /// live text.
     private var timerBlock: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(spacing: 2) {
+            HStack(spacing: 7) {
                 Circle()
                     .fill(recorder.isPaused ? Echo.warning : Echo.danger)
-                    .frame(width: 8, height: 8)
+                    .frame(width: 7, height: 7)
                     .opacity(recorder.isPaused ? 1 : (blink ? 0.25 : 1))
                 Text(recorder.isPaused ? "ĐÃ TẠM DỪNG" : "ĐANG GHI")
                     .font(.echo(10, .bold))
-                    .tracking(2)
+                    .tracking(1.9)
                     .foregroundStyle(recorder.isPaused ? Echo.warning : Echo.muted)
             }
             .onAppear {
@@ -168,65 +172,168 @@ struct RecorderView: View {
             }
 
             Text(Fmt.duration(recorder.elapsed))
-                .font(.numeral(66, .semibold))
+                .font(.numeral(48, .semibold))
                 .foregroundStyle(Echo.text)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-
-            Text("Tệp được lưu an toàn trên thiết bị")
-                .font(.echo(12))
-                .foregroundStyle(Echo.muted)
+                .minimumScaleFactor(0.5)
         }
-        .padding(.top, 12)
+        .padding(.top, 4)
     }
 
     private var bars: some View {
         LiveBars(levels: recorder.isPaused
                  ? Array(repeating: Float(0.02), count: recorder.levels.count)
                  : recorder.levels)
-            .frame(height: 104)
+            .frame(height: 56)
             .padding(.horizontal, -6)
-            .padding(.top, 22)
+            .padding(.top, 8)
             .animation(.easeOut(duration: 0.12), value: recorder.levels)
     }
 
-    @ViewBuilder
-    private var caption: some View {
-        let text = recorder.liveText.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack {
-            if text.isEmpty {
-                HStack(spacing: 7) {
-                    Image(systemName: "text.bubble")
-                        .font(.system(size: 12))
-                    Text(recorder.isPaused ? "Văn bản tạm dừng theo bản ghi" : "Đang nghe và viết văn bản…")
-                        .font(.echo(12.5))
-                }
-                .foregroundStyle(Echo.muted)
-            } else {
-                Text(text)
-                    .font(.echo(14))
-                    .foregroundStyle(Echo.text.opacity(0.9))
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
+    // MARK: - Live pane
+
+    private var livePane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("VĂN BẢN TRỰC TIẾP")
+                    .font(.echo(10, .bold))
+                    .tracking(1.4)
+                    .foregroundStyle(Echo.muted)
+                Spacer()
+                translateMenu
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sourceText
+                        if translateLive {
+                            Divider().overlay(Echo.border)
+                            liveTranslation
+                        }
+                        Color.clear.frame(height: 1).id("liveEnd")
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Echo.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Echo.border, lineWidth: 1)
-                    )
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: recorder.liveText) { _ in
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("liveEnd", anchor: .bottom)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .center)
-        .padding(.top, 12)
-        .animation(.easeInOut(duration: 0.2), value: text)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Echo.surface.opacity(0.82))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Echo.border, lineWidth: 1)
+        )
+        .padding(.top, 14)
     }
+
+    @ViewBuilder
+    private var sourceText: some View {
+        let raw = recorder.liveText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if raw.isEmpty {
+            HStack(spacing: 7) {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 12))
+                Text(recorder.isPaused ? "Tạm dừng nghe" : "Đang nghe và viết văn bản…")
+                    .font(.echo(13))
+            }
+            .foregroundStyle(Echo.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+        } else {
+            Text(displayText(raw))
+                .font(.echo(14.5))
+                .foregroundStyle(Echo.text.opacity(0.95))
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var liveTranslation: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                    .font(.system(size: 10, weight: .bold))
+                Text("DỊCH · \(Translator.name(for: translationTarget).uppercased())")
+                    .font(.echo(9.5, .bold))
+                    .tracking(1.1)
+            }
+            .foregroundStyle(Echo.accent)
+
+            if #available(iOS 18.0, *) {
+                LiveTranslationBox(text: recorder.liveText, target: translationTarget)
+            } else {
+                Text("Cần iOS 18 trở lên để dịch trực tiếp.")
+                    .font(.echo(12))
+                    .foregroundStyle(Echo.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var translateMenu: some View {
+        Menu {
+            Button {
+                translateLive = false
+                Haptics.selection()
+            } label: {
+                Label("Tắt dịch trực tiếp", systemImage: "xmark.circle")
+            }
+            Divider()
+            ForEach(Translator.targets) { item in
+                Button {
+                    translationTarget = item.code
+                    translateLive = true
+                    Haptics.selection()
+                } label: {
+                    if translateLive && item.code == translationTarget {
+                        Label(item.name, systemImage: "checkmark")
+                    } else {
+                        Text(item.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(translateLive ? Translator.name(for: translationTarget) : "Dịch")
+                    .font(.echo(11, .semibold))
+            }
+            .foregroundStyle(translateLive ? Echo.accent : Echo.muted)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Echo.surface2, in: Capsule())
+        }
+    }
+
+    /// Rendering every word of an hour-long recording into a ScrollView would
+    /// make the pane the slowest thing on the screen; the tail is what anyone
+    /// reads while talking anyway.
+    private func displayText(_ raw: String) -> String {
+        guard raw.count > 1_600 else { return raw }
+        return "…" + String(raw.suffix(1_600))
+    }
+
+    // MARK: - Controls
 
     private var controls: some View {
         HStack(spacing: 26) {
             CircleIcon(
                 systemName: recorder.isPaused ? "play.fill" : "pause.fill",
-                size: 56,
+                size: 54,
                 tint: Echo.text,
                 background: Echo.surface2
             ) {
@@ -241,7 +348,7 @@ struct RecorderView: View {
 
             CircleIcon(
                 systemName: "trash",
-                size: 56,
+                size: 54,
                 tint: Echo.danger,
                 background: Echo.surface2
             ) {
@@ -250,13 +357,14 @@ struct RecorderView: View {
             .opacity(recorder.elapsed > 1 ? 1 : 0.4)
             .disabled(recorder.elapsed <= 1)
         }
+        .padding(.top, 14)
     }
 
     private var hint: some View {
         Text("Có thể khoá máy — ONE Echo vẫn ghi tiếp")
-            .font(.echo(11))
+            .font(.echo(10.5))
             .foregroundStyle(Echo.muted.opacity(0.85))
-            .padding(.top, 22)
+            .padding(.top, 12)
     }
 
     // MARK: - Lifecycle
@@ -264,6 +372,9 @@ struct RecorderView: View {
     private func prepare() {
         Haptics.enabled = UserDefaults.standard.object(forKey: Prefs.haptics) as? Bool ?? true
         recorder.usesLiveTranscription = true
+        // The live recogniser has to be told a language; the file is re-read
+        // afterwards and its language detected properly, so this is only a guess
+        // at what to show while the person is talking.
         recorder.language = store.preferredLanguage
         guard !recorder.isRecording else { return }
 

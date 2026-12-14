@@ -3,11 +3,14 @@ import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: LibraryStore
+    @ObservedObject private var models = WhisperModels.shared
     @AppStorage(Prefs.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @AppStorage(Prefs.autoTranscribe) private var autoTranscribe = true
     @AppStorage(Prefs.haptics) private var hapticsEnabled = true
     @AppStorage(Prefs.speechLanguage) private var language = ""
     @AppStorage(Prefs.separateSpeakers) private var separateSpeakers = true
+    @AppStorage(Prefs.neuralEngine) private var neuralEngine = true
+    @AppStorage(Prefs.autoDetectLanguage) private var autoDetectLanguage = true
 
     @State private var showDeleteAll = false
 
@@ -20,6 +23,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 appearanceCard
+                engineCard
                 recordingCard
                 storageCard
                 aboutCard
@@ -97,6 +101,132 @@ struct SettingsView: View {
         }
     }
 
+    private var engineCard: some View {
+        EchoCard(padding: 16) {
+            VStack(spacing: 4) {
+                SectionLabel(title: "Nhận dạng AI")
+                toggleRow(
+                    icon: "brain.head.profile",
+                    title: "Whisper trên máy",
+                    subtitle: "Nhận dạng chính xác hơn hẳn, kể cả audio có nhạc hoặc ồn",
+                    isOn: $neuralEngine
+                )
+                Divider().background(Echo.border)
+
+                if neuralEngine {
+                    modelRows
+                    Divider().background(Echo.border)
+                    toggleRow(
+                        icon: "character.bubble",
+                        title: "Tự nhận diện ngôn ngữ",
+                        subtitle: "Đoán ngôn ngữ của bản ghi thay vì dùng ngôn ngữ đã chọn",
+                        isOn: $autoDetectLanguage
+                    )
+                    Divider().background(Echo.border)
+                }
+
+                if let message = models.message {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 11))
+                        Text(message)
+                            .font(.echo(11.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Echo.muted)
+                    .padding(.vertical, 6)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var modelRows: some View {
+        ForEach(WhisperModelSize.allCases) { size in
+            HStack(spacing: 12) {
+                Image(systemName: models.isReady(size) ? "checkmark.circle.fill" : "arrow.down.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(models.isReady(size) ? Echo.accent : Echo.muted)
+                    .frame(width: 32, height: 32)
+                    .background(Echo.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(size.title)
+                        .font(.echo(14, .medium))
+                        .foregroundStyle(Echo.text)
+                    Text(size.detail)
+                        .font(.echo(11))
+                        .foregroundStyle(Echo.muted)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 6)
+
+                if models.isBusy {
+                    ProgressView().controlSize(.mini).tint(Echo.accent)
+                } else if models.isReady(size) {
+                    Button {
+                        Haptics.selection()
+                        models.choose(size)
+                        models.clearMessage()
+                    } label: {
+                        Text(models.selection == size ? "Đang dùng" : "Chọn")
+                            .font(.echo(12, .semibold))
+                            .foregroundStyle(models.selection == size ? Echo.accent : Echo.muted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(models.selection == size
+                                               ? Echo.accent.opacity(0.14)
+                                               : Echo.surface2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        Haptics.press()
+                        models.download(size)
+                    } label: {
+                        Text("Tải")
+                            .font(.echo(12.5, .semibold))
+                            .foregroundStyle(Echo.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Echo.gradient, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 9)
+        }
+
+        if let progress = models.progress {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: min(max(progress, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(Echo.accent)
+                Text("\(Int((min(max(progress, 0), 1) * 100).rounded()))%")
+                    .font(.numeral(11, .medium))
+                    .foregroundStyle(Echo.accent)
+            }
+            .padding(.bottom, 8)
+        }
+
+        if !models.downloaded.isEmpty {
+            Button {
+                Haptics.warning()
+                models.removeAll()
+            } label: {
+                Label("Xoá mô hình khỏi máy", systemImage: "trash")
+                    .font(.echo(12, .semibold))
+                    .foregroundStyle(Echo.danger)
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 8)
+        }
+    }
+
     private var recordingCard: some View {
         EchoCard(padding: 16) {
             VStack(spacing: 4) {
@@ -153,7 +283,7 @@ struct SettingsView: View {
                 Text("Ngôn ngữ nhận dạng")
                     .font(.echo(14, .medium))
                     .foregroundStyle(Echo.text)
-                Text("Dùng cho bản ghi mới")
+                Text(autoDetectLanguage ? "Chỉ dùng khi tắt tự nhận diện" : "Dùng cho bản ghi mới")
                     .font(.echo(11))
                     .foregroundStyle(Echo.muted)
             }
